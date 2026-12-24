@@ -8,6 +8,7 @@ import type {
   DashboardQuery,
   Timeframe,
 } from "@/lib/dashboard/contract"
+import { apiFetch } from "@/lib/base-path"
 
 export type UseDashboardOptions = DashboardQuery & {
   /** When false, the hook does not fetch. Defaults to true. */
@@ -27,7 +28,8 @@ export type UseDashboardResult = {
   timeframe: Timeframe
 }
 
-function buildUrl(portfolioId: string | undefined, timeframe: Timeframe): string {
+/** App-absolute dashboard URL. Callers must send it through `apiFetch`. */
+export function buildDashboardUrl(portfolioId: string | undefined, timeframe: Timeframe): string {
   const params = new URLSearchParams()
   if (portfolioId) params.set("portfolioId", portfolioId)
   params.set("timeframe", timeframe)
@@ -60,7 +62,10 @@ export function useDashboard(options: UseDashboardOptions = {}): UseDashboardRes
     setErrorCode(null)
     setErrorHint(null)
     try {
-      const res = await fetch(buildUrl(portfolioId, timeframe))
+      // Must use apiFetch: a bare `/api/dashboard` request leaves `/pokefolio`
+      // and 404s on www.enzohiu.com, which is what the dashboard showed after
+      // the bot-API deploy.
+      const res = await apiFetch(buildDashboardUrl(portfolioId, timeframe))
       const body = (await res.json().catch(() => null)) as
         | ApiEnvelope<DashboardPayload>
         | ApiError
