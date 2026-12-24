@@ -10,6 +10,16 @@ export function isDemoPath(pathname: string): boolean {
   return pathname === "/demo" || pathname.startsWith("/demo/")
 }
 
+/** Bot REST + MCP. Cookie auth still works; Bearer keys are verified in the route. */
+export function isBotApiPath(pathname: string): boolean {
+  return pathname === "/api/mcp" || pathname.startsWith("/api/mcp/") || pathname.startsWith("/api/bot/")
+}
+
+function hasBearerToken(request: NextRequest): boolean {
+  const auth = request.headers.get("authorization")
+  return Boolean(auth && /^Bearer\s+\S+/i.test(auth))
+}
+
 /**
  * Product thumbnails for the public demo.
  *
@@ -44,6 +54,21 @@ export function proxy(request: NextRequest) {
     isDemoProductImagePath(pathname)
   ) {
     return NextResponse.next()
+  }
+
+  // Bot keys never unlock the rest of the app. Proxy only checks that a
+  // Bearer token or admin cookie is present; the route hashes and looks up
+  // the key. Next.js docs advise against using Proxy as the full auth layer.
+  if (isBotApiPath(pathname)) {
+    const cookie = request.cookies.get("auth")
+    const adminPassword = process.env.ADMIN_PASSWORD
+    if (adminPassword && cookie?.value === adminPassword) {
+      return NextResponse.next()
+    }
+    if (hasBearerToken(request)) {
+      return NextResponse.next()
+    }
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   if (pathname.startsWith("/api/sync")) {

@@ -109,4 +109,34 @@ describe("replayHoldings", () => {
       expect(states.get(date)!.avgCostRemaining).toBeCloseTo(expected.avgCostRemaining, 6)
     }
   })
+
+  it("treats trade_in as an acquisition and trade_out as a FIFO disposition", () => {
+    const traded = [
+      transaction("buy-1", "buy", 2, 50, "2026-01-01"),
+      transaction("trade-out-1", "trade_out", 1, 80, "2026-01-02"),
+      transaction("trade-in-1", "trade_in", 1, 70, "2026-01-02"),
+    ]
+    const holdings = computeHoldings(traded)
+    expect(holdings).toMatchObject({
+      netQty: 2,
+      totalBuyQty: 3,
+      totalSellQty: 1,
+      totalInvested: 170,
+      totalProceeds: 80,
+      costBasisRemaining: 120,
+      realizedPnL: 30,
+    })
+    expect(holdings.lots.map((lot) => [lot.buyTransactionId, lot.remaining, lot.buyPrice])).toEqual([
+      ["buy-1", 1, 50],
+      ["trade-in-1", 1, 70],
+    ])
+  })
+
+  it("uses market-percent trade value as the inbound lot cost", () => {
+    const holdings = computeHoldings([
+      transaction("trade-in-1", "trade_in", 2, 80, "2026-04-01"),
+    ])
+    expect(holdings.avgCostRemaining).toBe(80)
+    expect(holdings.costBasisRemaining).toBe(160)
+  })
 })

@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
   basePath,
   // Exposed so client code can prefix the URLs Next does not touch.
   env: { NEXT_PUBLIC_BASE_PATH: basePath },
+  serverExternalPackages: ["@modelcontextprotocol/sdk"],
 }
 
 export default nextConfig

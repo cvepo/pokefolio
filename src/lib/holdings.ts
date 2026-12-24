@@ -1,4 +1,36 @@
-import type { Transaction } from "@/lib/supabase"
+import type { Transaction, TransactionType } from "@/lib/supabase"
+
+/** Units entering the collection: cash buys and the inbound side of a trade. */
+export function isAcquisition(type: TransactionType): boolean {
+  return type === "buy" || type === "trade_in"
+}
+
+/** Units leaving the collection: cash sells and the outbound side of a trade. */
+export function isDisposition(type: TransactionType): boolean {
+  return type === "sell" || type === "trade_out"
+}
+
+export function signedQuantity(tx: Pick<Transaction, "type" | "quantity">): number {
+  return (isAcquisition(tx.type) ? 1 : -1) * tx.quantity
+}
+
+/**
+ * Walk transactions in FIFO order and return true if net holdings ever drop
+ * below zero. Used when editing or deleting a row.
+ */
+export function timelineGoesNegative(transactions: Transaction[]): boolean {
+  const sorted = [...transactions].sort((a, b) => {
+    const d = a.transaction_date.localeCompare(b.transaction_date)
+    if (d !== 0) return d
+    return (a.created_at ?? "").localeCompare(b.created_at ?? "")
+  })
+  let running = 0
+  for (const tx of sorted) {
+    running += signedQuantity(tx)
+    if (running < 0) return true
+  }
+  return false
+}
 
 export type Lot = {
   buyTransactionId: string
@@ -10,13 +42,13 @@ export type Lot = {
 export type Holdings = {
   /** Net quantity currently held: total bought − total sold. */
   netQty: number
-  /** Cumulative qty across all 'buy' transactions. */
+  /** Cumulative qty across all acquisition transactions (buy + trade_in). */
   totalBuyQty: number
-  /** Cumulative qty across all 'sell' transactions. */
+  /** Cumulative qty across all disposition transactions (sell + trade_out). */
   totalSellQty: number
-  /** Cumulative cash spent on buys. */
+  /** Cumulative cost of acquisitions (cash buys and trade-in cost basis). */
   totalInvested: number
-  /** Cumulative cash received from sells. */
+  /** Cumulative proceeds from dispositions (cash sells and trade-out value). */
   totalProceeds: number
   /** Sum of (remaining_qty × buy_price) across unsold FIFO lots. */
   costBasisRemaining: number
@@ -39,7 +71,7 @@ export type HoldingsTransactionResult = {
   transactionDate: string
   /** Net quantity immediately after this transaction has been applied. */
   netQty: number
-  /** FIFO P/L attributable to this transaction alone. null for buys. */
+  /** FIFO P/L attributable to this transaction alone. null for acquisitions. */
   realizedPnl: number | null
   /** FIFO cost basis of the open lots immediately after this transaction. */
   costBasisRemaining: number
@@ -88,7 +120,7 @@ export function replayHoldings(transactions: Transaction[]): HoldingsReplay {
   const results: HoldingsTransactionResult[] = []
 
   for (const tx of sorted) {
-    if (tx.type === "buy") {
+    if (isAcquisition(tx.type)) {
       lots.push({
         buyTransactionId: tx.id,
         buyDate: tx.transaction_date,
@@ -106,7 +138,7 @@ export function replayHoldings(transactions: Transaction[]): HoldingsReplay {
         costBasisRemaining: openLotCostBasis(lots),
       })
     } else {
-      // sell — FIFO consume from oldest non-empty lots
+      // sell / trade_out — FIFO consume from oldest non-empty lots
       let toSell = tx.quantity
       const sellPrice = Number(tx.price)
       let realizedThisSell = 0
@@ -214,6 +246,17 @@ export function checkOversell(existing: Transaction[], sellQty: number): string 
   const h = computeHoldings(existing)
   if (sellQty > h.netQty) {
     return `Cannot sell ${sellQty} — only ${h.netQty} held.`
+  }
+  return null
+}
+
+/**
+ * Same guard as checkOversell, worded for the outbound side of a trade.
+ */
+export function checkTradeOut(existing: Transaction[], qty: number): string | null {
+  const h = computeHoldings(existing)
+  if (qty > h.netQty) {
+    return `Cannot trade out ${qty} — only ${h.netQty} held.`
   }
   return null
 }

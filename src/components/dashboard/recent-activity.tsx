@@ -49,7 +49,15 @@ export function RecentActivity({ activity, bare = false }: RecentActivityProps) 
 }
 
 function ActivityRow({ item }: { item: ActivityItem }) {
-  const isBuy = item.type === "buy"
+  const isAcquisition = item.type === "buy" || item.type === "trade_in"
+  const typeLabel =
+    item.type === "buy"
+      ? "Buy"
+      : item.type === "sell"
+        ? "Sell"
+        : item.type === "trade_in"
+          ? "Trade in"
+          : "Trade out"
   return (
     <li className="py-1.5 flex items-start justify-between gap-2 first:pt-0 last:pb-0 min-h-[22px]">
       <div className="min-w-0">
@@ -58,10 +66,10 @@ function ActivityRow({ item }: { item: ActivityItem }) {
           <span
             className={cn(
               "font-semibold uppercase tracking-wide",
-              isBuy ? "text-sky-600 dark:text-sky-400" : "text-violet-600 dark:text-violet-400"
+              isAcquisition ? "text-sky-600 dark:text-sky-400" : "text-violet-600 dark:text-violet-400"
             )}
           >
-            {isBuy ? "Buy" : "Sell"}
+            {typeLabel}
           </span>
           {" · "}
           {item.quantity} × {formatCents(item.unitPrice)}
@@ -74,7 +82,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
         <p className="text-[10px] text-muted-foreground tabular-nums leading-4">
           {formatSnapshotDate(item.date)}
         </p>
-        {!isBuy && (
+        {!isAcquisition && (
           <p
             className={cn(
               "text-[10px] font-medium tabular-nums",

@@ -155,6 +155,46 @@ describe("proxy fails closed when misconfigured", () => {
   })
 })
 
+describe("bot API proxy", () => {
+  const original = { ...process.env }
+  beforeEach(() => {
+    process.env.ADMIN_PASSWORD = PASSWORD
+    delete process.env.CRON_SECRET
+  })
+  afterEach(() => {
+    process.env = { ...original }
+  })
+
+  it("rejects bot routes with neither cookie nor Bearer token", async () => {
+    const res = proxy(request("/api/bot/holdings"))
+    expect(res.status).toBe(401)
+    await expect(res.json()).resolves.toEqual({ error: "Unauthorized" })
+  })
+
+  it("lets a Bearer token through so the route can verify the key hash", () => {
+    const res = proxy(request("/api/mcp", { headers: { authorization: "Bearer pkb_test" } }))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("x-middleware-next")).toBe("1")
+  })
+
+  it("lets the admin cookie manage bot keys", () => {
+    const res = proxy(request("/api/bot/keys", { cookie: PASSWORD }))
+    expect(res.status).toBe(200)
+    expect(res.headers.get("x-middleware-next")).toBe("1")
+  })
+
+  it("does not let a bot Bearer token open unrelated APIs", async () => {
+    const res = proxy(request("/api/dashboard", { headers: { authorization: "Bearer pkb_test" } }))
+    expect(res.status).toBe(401)
+    await expect(res.json()).resolves.toEqual({ error: "Unauthorized" })
+  })
+
+  it("does not let a bot Bearer token trigger sync", async () => {
+    const res = proxy(request("/api/sync", { headers: { authorization: "Bearer pkb_test" } }))
+    expect(res.status).toBe(401)
+  })
+})
+
 describe("base path awareness", () => {
   const original = { ...process.env }
   beforeEach(() => {
