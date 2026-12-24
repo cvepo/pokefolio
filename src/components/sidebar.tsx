@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { LayoutDashboard, FolderOpen, Search, Settings, LogOut, Moon, Sun, BarChart3, RefreshCw, LineChart } from "lucide-react"
+import { LayoutDashboard, FolderOpen, Search, Settings, LogOut, Moon, Sun, BarChart3, RefreshCw, LineChart, ArrowLeftRight } from "lucide-react"
 import { useTheme } from "@/components/theme-provider"
 import { cn, formatDateTimeShort } from "@/lib/utils"
 import { triggerLabel, useSyncStatus } from "@/lib/use-sync-status"
@@ -11,6 +11,7 @@ import { apiFetch } from "@/lib/base-path"
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/portfolios", label: "Portfolios", icon: FolderOpen },
+  { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/compare", label: "Compare", icon: LineChart },
   { href: "/search", label: "Search", icon: Search },
   { href: "/data", label: "Data", icon: BarChart3 },
@@ -29,11 +30,29 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="w-56 shrink-0 flex flex-col border-r border-border bg-card h-screen sticky top-0">
-      <div className="px-4 py-5 border-b border-border">
+    <aside className="w-full md:w-56 shrink-0 flex flex-col border-b md:border-b-0 md:border-r border-border bg-card md:h-screen md:sticky md:top-0">
+      <div className="px-4 py-3 md:py-5 border-b border-border flex items-center justify-between gap-2">
         <span className="font-bold text-lg tracking-tight">Pokéfolio</span>
+        <div className="flex items-center gap-1 md:hidden">
+          <button
+            type="button"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            className="p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent/50"
+            aria-label={theme === "dark" ? "Light mode" : "Dark mode"}
+          >
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent/50"
+            aria-label="Sign out"
+          >
+            <LogOut size={16} />
+          </button>
+        </div>
       </div>
-      <nav className="flex-1 px-2 py-3 space-y-0.5">
+      <nav className="flex-1 px-2 py-2 md:py-3 flex md:flex-col gap-0.5 overflow-x-auto md:overflow-visible md:space-y-0.5">
         {navItems.map(({ href, label, icon: Icon }) => {
             const active =
               href === "/dashboard"
@@ -44,7 +63,7 @@ export function Sidebar() {
               key={href}
               href={href}
               className={cn(
-                "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors",
+                "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors whitespace-nowrap",
                 active
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
@@ -56,7 +75,7 @@ export function Sidebar() {
             )
           })}
       </nav>
-      <div className="px-2 py-3 border-t border-border space-y-0.5">
+      <div className="px-2 py-3 border-t border-border space-y-0.5 hidden md:block">
         {/* Sync — available from any page, not just Settings. The timestamp
             below is read from the sync_runs log, so it persists across
             reloads and shows whether the run was scheduled or manual. */}
