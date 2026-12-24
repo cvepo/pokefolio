@@ -1,6 +1,6 @@
 import type { ActivityPayload } from "@/lib/dashboard/contract"
 import { toCents } from "@/lib/dashboard/contract"
-import type { HoldingsReplay } from "@/lib/holdings"
+import { isDisposition, type HoldingsReplay } from "@/lib/holdings"
 import type { Product, Transaction } from "@/lib/supabase"
 
 type ActivityTransaction = Transaction & { product?: Product }
@@ -38,7 +38,7 @@ export function buildActivity(
         totalAmount: toCents(Number(transaction.price) * transaction.quantity),
         date: transaction.transaction_date,
         realizedPnl:
-          transaction.type === "sell"
+          isDisposition(transaction.type)
             ? toCents(realizedByTransaction.get(transaction.id) ?? 0)
             : null,
         notes: transaction.notes,

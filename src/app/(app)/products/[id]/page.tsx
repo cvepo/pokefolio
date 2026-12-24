@@ -449,11 +449,17 @@ export default function ProductPage() {
                     <tr key={tx.id} className="hover:bg-accent/20 transition-colors group">
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
-                          tx.type === "buy"
+                          tx.type === "buy" || tx.type === "trade_in"
                             ? "bg-emerald-500/15 text-emerald-500"
                             : "bg-red-500/15 text-red-500"
                         }`}>
-                          {tx.type === "buy" ? "BUY" : "SELL"}
+                          {tx.type === "buy"
+                            ? "BUY"
+                            : tx.type === "sell"
+                              ? "SELL"
+                              : tx.type === "trade_in"
+                                ? "TRADE IN"
+                                : "TRADE OUT"}
                         </span>
                       </td>
                       <td

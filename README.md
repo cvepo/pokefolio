@@ -77,7 +77,15 @@ supabase/schema.sql
 supabase/migrations/002_transactions.sql
 supabase/migrations/003_sync_log_and_schedule.sql
 supabase/migrations/004_enable_rls.sql   ← only after Settings shows "service-role"
+supabase/migrations/005_analytics_snapshots.sql
+supabase/migrations/006_snapshot_positions.sql
+supabase/migrations/007_insight_events.sql
+supabase/migrations/008_product_category_override.sql
+supabase/migrations/009_bot_api.sql
 ```
+
+Bot / MCP access for pokebot is documented in [`docs/bot-api.md`](docs/bot-api.md).
+
 
 Start dev server:
 

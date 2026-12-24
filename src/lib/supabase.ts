@@ -23,17 +23,54 @@ export type Portfolio = {
   created_at: string
 }
 
+export type TransactionType = "buy" | "sell" | "trade_in" | "trade_out"
+
+export type TransactionSource = "ui" | "bot" | "import"
+
+export type TradeValuationMode = "market_percent" | "agreed_value"
+
+export type TradeAgreedBasis = "unit" | "total"
+
 export type Transaction = {
   id: string
   portfolio_id: string
   product_id: string
-  type: "buy" | "sell"
+  type: TransactionType
   quantity: number
   price: number
   transaction_date: string
   notes: string | null
   created_at: string
+  trade_group_id?: string | null
+  source?: TransactionSource
+  idempotency_key?: string | null
+  trade_valuation_mode?: TradeValuationMode | null
+  trade_market_percent?: number | null
+  trade_market_price?: number | null
+  trade_agreed_value?: number | null
+  trade_agreed_basis?: TradeAgreedBasis | null
   product?: Product
+}
+
+export type HoldingMeta = {
+  portfolio_id: string
+  product_id: string
+  incoming_qty: number
+  personal_collection: boolean
+  listed_for_sale: boolean
+  notes: string | null
+  updated_at: string
+}
+
+export type BotApiKeyScope = "read" | "write"
+
+export type BotApiKey = {
+  id: string
+  name: string
+  scopes: BotApiKeyScope[]
+  created_at: string
+  last_used_at: string | null
+  revoked_at: string | null
 }
 
 /**

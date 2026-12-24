@@ -364,7 +364,7 @@ export type ActivityItem = {
   productId: string
   productName: string
   setName: string
-  type: "buy" | "sell"
+  type: "buy" | "sell" | "trade_in" | "trade_out"
   quantity: number
   unitPrice: Cents
   /** unitPrice × quantity. */

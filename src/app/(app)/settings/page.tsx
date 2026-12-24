@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { RefreshCw, CheckCircle, AlertCircle, AlertTriangle, Clock, Globe } from "lucide-react"
 import { DAY_LABELS, triggerLabel, useSyncStatus } from "@/lib/use-sync-status"
 import { cn, describeSyncTime, formatDateTime } from "@/lib/utils"
+import { BotKeysPanel } from "@/components/settings/bot-keys-panel"
 
 export default function SettingsPage() {
   const { settings, lastRun, keyMode, keyType, loading, syncing, error, runSync, saveSyncDays } =
@@ -267,6 +268,8 @@ export default function SettingsPage() {
           </div>
         )}
       </div>
+
+      <BotKeysPanel />
 
       {/* API plan */}
       <div className="border border-border rounded-lg p-5 bg-card space-y-3">
