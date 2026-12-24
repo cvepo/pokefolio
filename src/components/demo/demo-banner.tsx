@@ -13,7 +13,7 @@ export function DemoBanner() {
 
   return (
     <div className="shrink-0 flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-xs text-amber-900 dark:text-amber-100">
-      <p className="min-w-0 truncate">
+      <p className="min-w-0 sm:truncate">
         <span className="font-semibold">Sample collection</span>
         <span className="text-amber-800/80 dark:text-amber-200/80">
           {" — "}changes stay in this browser tab and are never saved.
