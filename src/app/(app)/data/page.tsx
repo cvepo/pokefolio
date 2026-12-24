@@ -38,7 +38,7 @@ export default function DataPage() {
   useEffect(() => {
     setLoading(true)
     const url = scope === "all" ? "/api/data" : `/api/data?portfolioId=${scope}`
-    fetch(url).then((r) => r.json()).then((data) => {
+    apiFetch(url).then((r) => r.json()).then((data) => {
       setStats(data)
       setLoading(false)
     })
