@@ -343,7 +343,7 @@ export async function logTransaction(
   }
 
   if (type === "buy" && product.variant_id) {
-    await backfillPriceHistory(product.id, product.variant_id, transactionDate)
+    await backfillPriceHistory(product.id, product.variant_id)
   }
   await afterMutation(portfolioId, data.id)
 
@@ -442,7 +442,7 @@ export async function logTrade(actor: ActorRef, input: Record<string, unknown>) 
 
   for (const leg of incoming) {
     if (leg.product.variant_id) {
-      await backfillPriceHistory(leg.product.id, leg.product.variant_id, transactionDate)
+      await backfillPriceHistory(leg.product.id, leg.product.variant_id)
     }
   }
   await afterMutation(portfolioId, data?.[0]?.id)

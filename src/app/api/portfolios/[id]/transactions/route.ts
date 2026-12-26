@@ -76,11 +76,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // For buys, seed price history back to the transaction date.
+  // For buys, seed up to 1 year of product price history for the item chart.
   if (type === "buy") {
     const product = (data as { product?: { variant_id?: string } }).product
     if (product?.variant_id) {
-      await backfillPriceHistory(body.product_id, product.variant_id, body.transaction_date)
+      await backfillPriceHistory(body.product_id, product.variant_id)
     }
   }
 

@@ -7,7 +7,8 @@ CREATE TABLE IF NOT EXISTS products (
   tcgplayer_id    text,
   variant_id      text NOT NULL,
   current_price   decimal(10,2),
-  last_synced_at  timestamptz
+  last_synced_at  timestamptz,
+  price_history_backfilled_at timestamptz
 );
 
 -- Portfolios

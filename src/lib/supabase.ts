@@ -14,6 +14,7 @@ export type Product = {
   variant_id: string
   current_price: number | null
   last_synced_at: string | null
+  price_history_backfilled_at?: string | null
 }
 
 export type Portfolio = {

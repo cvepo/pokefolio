@@ -123,4 +123,44 @@ describe("computeAnalytics", () => {
       realizedPnl: 5_000,
     })
   })
+
+  it("ignores product prices from before the first purchase when building portfolio history", () => {
+    const withoutPrePurchasePrices = computeAnalytics({
+      today: "2026-01-31",
+      transactions,
+      products,
+      portfolios: [{ id: "portfolio", name: "Test Portfolio" }],
+      priceIndex: buildPriceIndex([
+        { product_id: "a", snapshot_date: "2026-01-01", price: 100 },
+        { product_id: "a", snapshot_date: "2026-01-10", price: 120 },
+        { product_id: "a", snapshot_date: "2026-01-31", price: 140 },
+        { product_id: "b", snapshot_date: "2026-01-05", price: 200 },
+        { product_id: "b", snapshot_date: "2026-01-10", price: 190 },
+        { product_id: "b", snapshot_date: "2026-01-31", price: 180 },
+      ]),
+      expectedSyncWindowDays: 7,
+    })
+    const withPrePurchasePrices = computeAnalytics({
+      today: "2026-01-31",
+      transactions,
+      products,
+      portfolios: [{ id: "portfolio", name: "Test Portfolio" }],
+      priceIndex: buildPriceIndex([
+        { product_id: "a", snapshot_date: "2025-01-01", price: 10 },
+        { product_id: "b", snapshot_date: "2025-06-01", price: 20 },
+        { product_id: "a", snapshot_date: "2026-01-01", price: 100 },
+        { product_id: "a", snapshot_date: "2026-01-10", price: 120 },
+        { product_id: "a", snapshot_date: "2026-01-31", price: 140 },
+        { product_id: "b", snapshot_date: "2026-01-05", price: 200 },
+        { product_id: "b", snapshot_date: "2026-01-10", price: 190 },
+        { product_id: "b", snapshot_date: "2026-01-31", price: 180 },
+      ]),
+      expectedSyncWindowDays: 7,
+    })
+
+    expect(withPrePurchasePrices.performance.seriesByTimeframe.MAX[0]?.date).toBe("2026-01-01")
+    expect(withPrePurchasePrices.performance.seriesByTimeframe.MAX.map((point) => point.actual)).toEqual(
+      withoutPrePurchasePrices.performance.seriesByTimeframe.MAX.map((point) => point.actual)
+    )
+  })
 })

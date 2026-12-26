@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase-server"
 import { backfillPriceHistory } from "@/lib/backfill"
+import { fetchAllPriceSnapshots } from "@/lib/price-lookup"
+import {
+  earliestAcquisitionByProduct,
+  selectProductsForHistoryBackfill,
+  summarizeSnapshots,
+} from "@/lib/price-history-repair"
 import { rebuildPortfolioSnapshots } from "@/lib/rebuild-portfolio-snapshots"
 import {
   finishSyncRun,
@@ -46,12 +52,7 @@ const BATCH_SIZE = 20 // JustTCG free plan limit per batch request
 // JustTCG free tier allows 10 requests/minute. The batch call is 1 request;
 // each backfill is another. Cap backfills per run so a sync can never approach
 // either the rate limit or the 60s function ceiling.
-const MAX_BACKFILL_PER_RUN = 4
 const RATE_LIMIT_SPACING_MS = 6500
-
-// A product with at least this many snapshots in the trailing 30 days has
-// healthy history and doesn't need an expensive per-product backfill.
-const HEALTHY_SNAPSHOTS_30D = 20
 
 type JustTcgVariant = {
   id: string
@@ -116,10 +117,29 @@ async function syncPrices(trigger: SyncTrigger) {
       return NextResponse.json({ ok: true, message: "No products to sync", synced: 0 })
     }
 
-    const { data: products } = await supabase
+    const productsWithFlag = await supabase
       .from("products")
-      .select("id, name, variant_id")
+      .select("id, name, variant_id, price_history_backfilled_at")
       .in("id", productIds)
+    const missingBackfillColumn =
+      productsWithFlag.error != null &&
+      (productsWithFlag.error.code === "42703" ||
+        productsWithFlag.error.code === "PGRST204" ||
+        /price_history_backfilled_at|column .* does not exist|schema cache/i.test(
+          productsWithFlag.error.message ?? ""
+        ))
+    if (productsWithFlag.error && !missingBackfillColumn) {
+      throw new Error(productsWithFlag.error.message)
+    }
+    const backfillColumnAvailable = !missingBackfillColumn && !productsWithFlag.error
+    const products = backfillColumnAvailable
+      ? productsWithFlag.data
+      : (
+          await supabase
+            .from("products")
+            .select("id, name, variant_id")
+            .in("id", productIds)
+        ).data
 
     if (!products?.length) {
       await finishSyncRun(runId, { status: "failed", error: "No product rows found" })
@@ -231,45 +251,33 @@ async function syncPrices(trigger: SyncTrigger) {
       }
     }
 
-    // 4) Repair pass — only for products whose recent history is actually
-    //    sparse, capped per run. Previously this ran for every product on
-    //    every sync, which was both the timeout and rate-limit driver.
+    // 4) Repair pass — refill products whose charts are sparse or still
+    //    missing the 1-year JustTCG window, capped per run. Previously this
+    //    ran for every product on every sync, which was both the timeout and
+    //    rate-limit driver. History is stored in full; portfolio rebuild
+    //    still starts at each holding's purchase date.
     const thirtyDaysAgo = new Date()
     thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 30)
     const cutoff = thirtyDaysAgo.toISOString().split("T")[0]
 
-    const { data: recentSnaps } = await supabase
-      .from("price_snapshots")
-      .select("product_id")
-      .in("product_id", productIds)
-      .gte("snapshot_date", cutoff)
+    const storedSnaps = await fetchAllPriceSnapshots(supabase, productIds)
+    const summaries = summarizeSnapshots(storedSnaps, cutoff)
 
-    const recentCount = new Map<string, number>()
-    for (const row of recentSnaps ?? []) {
-      recentCount.set(row.product_id, (recentCount.get(row.product_id) ?? 0) + 1)
-    }
-
-    const needsBackfill = products
-      .map((p) => ({ product: p, count: recentCount.get(p.id) ?? 0 }))
-      .filter((x) => x.count < HEALTHY_SNAPSHOTS_30D)
-      .sort((a, b) => a.count - b.count)
-      .slice(0, MAX_BACKFILL_PER_RUN)
-
-    const { data: buyTxs } = await supabase
+    const { data: acquisitionTxs } = await supabase
       .from("transactions")
-      .select("product_id, transaction_date")
-      .eq("type", "buy")
+      .select("product_id, type, transaction_date")
       .in("product_id", productIds)
 
-    const earliestByProduct: Record<string, string> = {}
-    for (const t of buyTxs ?? []) {
-      const curr = earliestByProduct[t.product_id]
-      if (!curr || t.transaction_date < curr) earliestByProduct[t.product_id] = t.transaction_date
-    }
+    const needsBackfill = selectProductsForHistoryBackfill({
+      products,
+      summaries,
+      earliestAcquisitionByProduct: earliestAcquisitionByProduct(acquisitionTxs ?? []),
+      backfillColumnAvailable,
+    })
 
     for (let i = 0; i < needsBackfill.length; i++) {
-      const { product } = needsBackfill[i]
-      await backfillPriceHistory(product.id, product.variant_id, earliestByProduct[product.id] ?? null)
+      const product = needsBackfill[i]
+      await backfillPriceHistory(product.id, product.variant_id)
       apiRequestsUsed += 1
       if (i < needsBackfill.length - 1) {
         await new Promise((r) => setTimeout(r, RATE_LIMIT_SPACING_MS))
