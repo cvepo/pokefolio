@@ -239,63 +239,68 @@ export default function PortfolioDetailPage() {
         </div>
       ) : (
         <div className="border border-border rounded-lg overflow-x-auto">
-          <table className="w-full text-sm">
+          {/* xl+: keep the table inside the page. Product names use nowrap
+              truncation, so without a constrained product column the table
+              grows to the longest name and clips Realized / row actions. */}
+          <table className="w-full text-sm xl:table-fixed">
             <thead>
               <tr className="border-b border-border bg-muted/50">
-                <th className="text-left px-4 py-3">
+                <th className="text-left px-4 py-3 xl:w-[32%]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("product")}>
                     Product
                     <SortIndicator active={sortKey === "product"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[4.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("quantity")}>
                     Qty
                     <SortIndicator active={sortKey === "quantity"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[6.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("avg_cost")}>
                     Avg cost
                     <SortIndicator active={sortKey === "avg_cost"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 xl:w-[7.25rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("market")}>
                     Market price
                     <SortIndicator active={sortKey === "market"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[7.25rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("current")}>
                     Value
                     <SortIndicator active={sortKey === "current"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[7.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("unrealized")}>
                     Unrealized
                     <SortIndicator active={sortKey === "unrealized"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[6.75rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("realized")}>
                     Realized
                     <SortIndicator active={sortKey === "realized"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="px-4 py-3 w-10" />
+                <th className="px-4 py-3 w-10 xl:w-12" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {sortedItems.map((item) => {
                 const m = itemMetrics(item)
+                const productName = item.product?.name ?? item.product_id
                 return (
                   <tr key={item.product_id} className="hover:bg-accent/20 transition-colors group">
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 xl:max-w-0 xl:overflow-hidden">
                       <Link
                         href={`/products/${encodeURIComponent(item.product_id)}`}
-                        className="flex items-center gap-3 group/product"
+                        className="flex items-center gap-3 min-w-0 group/product"
+                        title={productName}
                       >
                         <div className="w-10 h-10 rounded-md bg-muted flex items-center justify-center shrink-0 overflow-hidden">
                           {item.product?.tcgplayer_id ? (
@@ -312,24 +317,26 @@ export default function PortfolioDetailPage() {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium group-hover/product:underline underline-offset-2 truncate">
-                            {item.product?.name ?? item.product_id}
+                            {productName}
                           </p>
-                          <p className="text-xs text-muted-foreground truncate">{item.product?.set_name}</p>
+                          <p className="text-xs text-muted-foreground truncate" title={item.product?.set_name ?? undefined}>
+                            {item.product?.set_name}
+                          </p>
                         </div>
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-right">{m.qty}</td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(m.avgCost)}</td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(m.currentPrice)}</td>
-                    <td className="px-4 py-3 text-right">{formatCurrency(m.currentValue)}</td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">{m.qty}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">{formatCurrency(m.avgCost)}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">{formatCurrency(m.currentPrice)}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">{formatCurrency(m.currentValue)}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       <span className={cn(m.unrealized >= 0 ? "text-emerald-500" : "text-red-500")}>
                         {formatCurrency(m.unrealized)}
                         <br />
                         <span className="text-xs">{formatPercent(m.unrealizedPct)}</span>
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       <span className={cn(m.realized >= 0 ? "text-emerald-500" : "text-red-500")}>
                         {formatCurrency(m.realized)}
                       </span>
@@ -337,7 +344,7 @@ export default function PortfolioDetailPage() {
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => handleDelete(item.product_id, item.product?.name ?? item.product_id)}
+                        onClick={() => handleDelete(item.product_id, productName)}
                         className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-all"
                       >
                         <Trash2 size={14} />
