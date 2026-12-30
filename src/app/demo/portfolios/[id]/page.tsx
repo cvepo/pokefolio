@@ -277,52 +277,52 @@ export default function DemoPortfolioDetailPage() {
         </div>
       ) : (
         <div className="border border-border rounded-lg overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm xl:table-fixed">
             <thead>
               <tr className="border-b border-border bg-muted/50">
-                <th className="text-left px-4 py-3">
+                <th className="text-left px-4 py-3 xl:w-[32%]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("product")}>
                     Product
                     <SortIndicator active={sortKey === "product"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[4.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("quantity")}>
                     Qty
                     <SortIndicator active={sortKey === "quantity"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[6.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("avg_cost")}>
                     Avg cost
                     <SortIndicator active={sortKey === "avg_cost"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 xl:w-[7.25rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("market")}>
                     Market price
                     <SortIndicator active={sortKey === "market"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[7.25rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("current")}>
                     Value
                     <SortIndicator active={sortKey === "current"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[7.5rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("unrealized")}>
                     Unrealized
                     <SortIndicator active={sortKey === "unrealized"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="text-right px-4 py-3">
+                <th className="text-right px-4 py-3 whitespace-nowrap xl:w-[6.75rem]">
                   <button type="button" className={headerBtn} onClick={() => toggleSort("realized")}>
                     Realized
                     <SortIndicator active={sortKey === "realized"} dir={sortDir} />
                   </button>
                 </th>
-                <th className="px-4 py-3 w-24" />
+                <th className="px-4 py-3 w-24 xl:w-16" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -337,8 +337,8 @@ export default function DemoPortfolioDetailPage() {
                 const realized = centsToDollars(item.realizedPnl)
                 return (
                   <tr key={item.productId} className="hover:bg-accent/20 transition-colors">
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
+                    <td className="px-4 py-3 xl:max-w-0 xl:overflow-hidden">
+                      <div className="flex items-center gap-3 min-w-0" title={item.name}>
                         <div className="w-10 h-10 rounded-md bg-muted flex items-center justify-center shrink-0 overflow-hidden">
                           {item.tcgplayerId ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -356,19 +356,21 @@ export default function DemoPortfolioDetailPage() {
                         </div>
                         <div className="min-w-0">
                           <p className="font-medium truncate">{item.name}</p>
-                          <p className="text-xs text-muted-foreground truncate">{item.setName}</p>
+                          <p className="text-xs text-muted-foreground truncate" title={item.setName}>
+                            {item.setName}
+                          </p>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{item.quantity}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">{formatCurrency(avgCost)}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">{item.quantity}</td>
+                    <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">{formatCurrency(avgCost)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                       {market == null ? "—" : formatCurrency(market)}
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                       {item.priceStatus === "unknown" ? "—" : formatCurrency(value)}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       {item.priceStatus === "unknown" ? (
                         <span className="text-muted-foreground">—</span>
                       ) : (
@@ -386,7 +388,7 @@ export default function DemoPortfolioDetailPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
                       <span
                         className={cn(
                           "tabular-nums",
