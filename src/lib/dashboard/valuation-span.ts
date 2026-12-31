@@ -11,11 +11,11 @@ export type ValuationSpan = {
  * Find the contiguous date ranges where the actual line is not a pure market
  * valuation.
  *
- * Pokéfolio only has prices from the day it began tracking a product, so the
- * earliest part of the chart is valued at cost basis instead (matching
- * `/dashboard` and `/data`). That is a legitimate figure, but it is not the
- * same kind of number as the rest of the line, and PRD §8 forbids substituting
- * a value without indicating it. Returning the spans lets the chart shade them.
+ * When a held product has no market snapshot on or before a chart date, that
+ * day is valued at cost basis instead (matching `/dashboard` and `/data`).
+ * That is a legitimate figure, but it is not the same kind of number as the
+ * rest of the line, and PRD §8 forbids substituting a value without indicating
+ * it. Returning the spans lets the chart shade them.
  *
  * Ranges are returned rather than a flag per point because a shaded band reads
  * as "this era is different", which is the actual claim, where per-point marks

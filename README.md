@@ -83,6 +83,7 @@ supabase/migrations/006_snapshot_positions.sql
 supabase/migrations/007_insight_events.sql
 supabase/migrations/008_product_category_override.sql
 supabase/migrations/009_bot_api.sql
+supabase/migrations/010_price_history_backfill.sql
 ```
 
 Bot / MCP access for pokebot is documented in [`docs/bot-api.md`](docs/bot-api.md).
