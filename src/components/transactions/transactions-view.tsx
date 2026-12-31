@@ -1,8 +1,8 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { Fragment, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowLeftRight, Pencil, Plus, Search, Trash2 } from "lucide-react"
+import { ArrowLeftRight, ChevronDown, ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react"
 import { PortfolioSwitcher, type PortfolioOption } from "@/components/dashboard/portfolio-switcher"
 import {
   filterLedger,
@@ -14,11 +14,13 @@ import {
   transactionTotal,
   typeLabel,
   type LedgerFilters,
+  type LedgerGroupBy,
   type LedgerSourceFilter,
   type LedgerTransaction,
   type LedgerTypeFilter,
 } from "@/lib/transactions/ledger"
-import { cn, formatCurrency, formatSignedCurrency } from "@/lib/utils"
+import { groupLedger, tradeEdgeSummaryFromRows, type LedgerGroup } from "@/lib/transactions/grouping"
+import { cn, formatCurrency, formatPercent, formatSignedCurrency } from "@/lib/utils"
 
 export type ProductChoice = {
   id: string
@@ -58,6 +60,8 @@ type TransactionsViewProps = {
   onAdd: (draft: TransactionDraft) => Promise<void>
   onEdit?: (id: string, patch: TransactionPatch) => Promise<void>
   onDelete: (id: string) => Promise<void>
+  onDeleteTrade?: (tradeGroupId: string) => Promise<void>
+  onUpdateTradeCash?: (tradeGroupId: string, cash: { cash_in: number; cash_out: number }) => Promise<void>
 }
 
 const TYPE_FILTERS: Array<{ id: LedgerTypeFilter; label: string }> = [
@@ -74,6 +78,13 @@ const SOURCE_FILTERS: Array<{ id: LedgerSourceFilter; label: string }> = [
   { id: "import", label: "Import" },
 ]
 
+const GROUP_FILTERS: Array<{ id: LedgerGroupBy; label: string }> = [
+  { id: "none", label: "No grouping" },
+  { id: "trade", label: "Trade" },
+  { id: "product", label: "Product" },
+  { id: "date", label: "Date" },
+]
+
 export function TransactionsView({
   portfolios,
   scope,
@@ -88,10 +99,15 @@ export function TransactionsView({
   onAdd,
   onEdit,
   onDelete,
+  onDeleteTrade,
+  onUpdateTradeCash,
 }: TransactionsViewProps) {
   const [filters, setFilters] = useState<LedgerFilters>({ type: "all", source: "all", query: "" })
+  const [groupBy, setGroupBy] = useState<LedgerGroupBy>("trade")
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [showAdd, setShowAdd] = useState(false)
   const [editing, setEditing] = useState<LedgerTransaction | null>(null)
+  const [editingCash, setEditingCash] = useState<LedgerGroup | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -99,7 +115,19 @@ export function TransactionsView({
     () => sortLedgerNewestFirst(filterLedger(rows, filters)),
     [rows, filters]
   )
+  const groups = useMemo(() => groupLedger(visible, groupBy), [visible, groupBy])
   const kpis = useMemo(() => ledgerKpis(visible), [visible])
+  const edgeSummary = useMemo(() => tradeEdgeSummaryFromRows(visible), [visible])
+
+  function isExpanded(group: LedgerGroup): boolean {
+    if (group.kind === "row") return true
+    if (expanded[group.key] != null) return expanded[group.key]
+    return group.kind !== "trade"
+  }
+
+  function toggleGroup(key: string, fallback: boolean) {
+    setExpanded((prev) => ({ ...prev, [key]: !(prev[key] ?? fallback) }))
+  }
 
   async function handleDelete(tx: LedgerTransaction) {
     const name = tx.product?.name ?? tx.product_id
@@ -110,6 +138,20 @@ export function TransactionsView({
       await onDelete(tx.id)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Failed to delete")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDeleteTrade(group: LedgerGroup) {
+    if (!onDeleteTrade) return
+    if (!confirm("Delete this entire trade, including every item and cash leg?")) return
+    setActionError(null)
+    setBusyId(group.key)
+    try {
+      await onDeleteTrade(group.key)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Failed to delete trade")
     } finally {
       setBusyId(null)
     }
@@ -147,9 +189,9 @@ export function TransactionsView({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="Total spent" value={formatCurrency(kpis.totalSpent)} hint="Cash buys" />
-        <Kpi label="Total proceeds" value={formatCurrency(kpis.totalProceeds)} hint="Cash sells" />
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        <Kpi label="Total spent" value={formatCurrency(kpis.totalSpent)} hint="Buys and cash paid on trades" />
+        <Kpi label="Total proceeds" value={formatCurrency(kpis.totalProceeds)} hint="Sells and cash received on trades" />
         <Kpi
           label="Net cash flow"
           value={formatSignedCurrency(kpis.netCashFlow)}
@@ -157,6 +199,24 @@ export function TransactionsView({
           tone={kpis.netCashFlow >= 0 ? "pos" : "neg"}
         />
         <Kpi label="Transactions" value={String(kpis.transactionCount)} hint="In this filtered view" />
+        <Kpi
+          label="Trade edge"
+          value={formatSignedCurrency(edgeSummary.total_edge)}
+          hint={`${edgeSummary.trade_count} trade${edgeSummary.trade_count === 1 ? "" : "s"} · market in − out`}
+          tone={edgeSummary.total_edge >= 0 ? "pos" : "neg"}
+        />
+        <Kpi
+          label="Avg edge"
+          value={edgeSummary.average_edge_percent == null ? "—" : formatPercent(edgeSummary.average_edge_percent)}
+          hint="Average edge percent across trades"
+          tone={
+            edgeSummary.average_edge_percent == null
+              ? undefined
+              : edgeSummary.average_edge_percent >= 0
+                ? "pos"
+                : "neg"
+          }
+        />
       </div>
 
       <div className="border border-border rounded-lg bg-card p-3 sm:p-4 space-y-3">
@@ -194,6 +254,18 @@ export function TransactionsView({
             ))}
           </div>
         </div>
+        <div className="flex gap-1.5 flex-wrap items-center">
+          <span className="text-xs text-muted-foreground mr-1">Group by</span>
+          {GROUP_FILTERS.map((option) => (
+            <FilterChip
+              key={option.id}
+              active={groupBy === option.id}
+              onClick={() => setGroupBy(option.id)}
+            >
+              {option.label}
+            </FilterChip>
+          ))}
+        </div>
       </div>
 
       {showAdd && (
@@ -217,6 +289,17 @@ export function TransactionsView({
           onSubmit={async (patch) => {
             await onEdit(editing.id, patch)
             setEditing(null)
+          }}
+        />
+      )}
+
+      {editingCash && canEdit && onUpdateTradeCash && (
+        <EditTradeCashForm
+          group={editingCash}
+          onCancel={() => setEditingCash(null)}
+          onSubmit={async (cash) => {
+            await onUpdateTradeCash(editingCash.key, cash)
+            setEditingCash(null)
           }}
         />
       )}
@@ -260,76 +343,131 @@ export function TransactionsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {visible.map((tx) => (
-                  <tr key={tx.id} className="hover:bg-accent/20 transition-colors align-top">
-                    <td className="px-3 py-3">
-                      <ProductCell tx={tx} href={productHref?.(tx.product_id)} />
-                      <TradeDetails tx={tx} />
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{tx.portfolio?.name ?? "—"}</td>
-                    <td className="px-3 py-3">
-                      <TypeBadge type={tx.type} />
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums">{tx.quantity}</td>
-                    <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(Number(tx.price))}</td>
-                    <td className="px-3 py-3 text-right tabular-nums font-medium">
-                      {formatCurrency(transactionTotal(tx))}
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">{formatLedgerDate(tx.transaction_date)}</td>
-                    <td className="px-3 py-3">
-                      <SourceBadge source={transactionSource(tx)} />
-                    </td>
-                    <td className="px-3 py-3 max-w-[220px]">
-                      <span className="text-xs text-muted-foreground line-clamp-2">{tx.notes ?? "—"}</span>
-                    </td>
-                    <td className="px-3 py-3">
-                      <RowActions
-                        canEdit={canEdit && Boolean(onEdit)}
-                        busy={busyId === tx.id}
-                        onEdit={() => {
-                          setEditing(tx)
+                {groups.map((group) => (
+                  <Fragment key={group.key}>
+                    {group.kind !== "row" && (
+                      <GroupHeaderRow
+                        group={group}
+                        expanded={isExpanded(group)}
+                        onToggle={() => toggleGroup(group.key, group.kind !== "trade")}
+                        canEditCash={canEdit && Boolean(onUpdateTradeCash) && group.kind === "trade"}
+                        canDeleteTrade={Boolean(onDeleteTrade) && group.kind === "trade"}
+                        busy={busyId === group.key}
+                        onEditCash={() => {
+                          setEditingCash(group)
+                          setEditing(null)
                           setShowAdd(false)
                         }}
-                        onDelete={() => void handleDelete(tx)}
+                        onDeleteTrade={() => void handleDeleteTrade(group)}
                       />
-                    </td>
-                  </tr>
+                    )}
+                    {(group.kind === "row" || isExpanded(group)) &&
+                      group.rows.map((tx) => (
+                        <TransactionTableRow
+                          key={tx.id}
+                          tx={tx}
+                          nested={group.kind !== "row"}
+                          productHref={productHref}
+                          canEdit={canEdit && Boolean(onEdit)}
+                          busy={busyId === tx.id}
+                          onEdit={() => {
+                            setEditing(tx)
+                            setEditingCash(null)
+                            setShowAdd(false)
+                          }}
+                          onDelete={() => void handleDelete(tx)}
+                        />
+                      ))}
+                    {group.kind === "trade" && isExpanded(group) && (group.cash_in > 0 || group.cash_out > 0) && (
+                      <CashLegRow cashIn={group.cash_in} cashOut={group.cash_out} date={group.date} />
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
 
           <div className="md:hidden space-y-2">
-            {visible.map((tx) => (
-              <article key={tx.id} className="border border-border rounded-lg bg-card p-3 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <ProductCell tx={tx} href={productHref?.(tx.product_id)} />
-                  <TypeBadge type={tx.type} />
-                </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>{tx.portfolio?.name ?? "—"}</span>
-                  <span>{formatLedgerDate(tx.transaction_date)}</span>
-                  <SourceBadge source={transactionSource(tx)} />
-                </div>
-                <div className="flex items-end justify-between gap-3">
-                  <p className="text-sm tabular-nums">
-                    {tx.quantity} × {formatCurrency(Number(tx.price))}
-                  </p>
-                  <p className="text-sm font-semibold tabular-nums">{formatCurrency(transactionTotal(tx))}</p>
-                </div>
-                <TradeDetails tx={tx} />
-                {tx.notes && <p className="text-xs text-muted-foreground">{tx.notes}</p>}
-                <RowActions
+            {groups.map((group) =>
+              group.kind === "row" ? (
+                <TransactionCard
+                  key={group.key}
+                  tx={group.rows[0]}
+                  productHref={productHref}
                   canEdit={canEdit && Boolean(onEdit)}
-                  busy={busyId === tx.id}
+                  busy={busyId === group.rows[0].id}
                   onEdit={() => {
-                    setEditing(tx)
+                    setEditing(group.rows[0])
                     setShowAdd(false)
                   }}
-                  onDelete={() => void handleDelete(tx)}
+                  onDelete={() => void handleDelete(group.rows[0])}
                 />
-              </article>
-            ))}
+              ) : (
+                <section key={group.key} className="border border-border rounded-lg bg-card overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group.key, group.kind !== "trade")}
+                    className="w-full text-left p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium leading-tight flex items-center gap-1.5">
+                          {isExpanded(group) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          {group.kind === "date" ? formatLedgerDate(group.label) : group.label}
+                        </p>
+                        {group.sublabel && (
+                          <p className="text-xs text-muted-foreground mt-0.5">{group.sublabel}</p>
+                        )}
+                      </div>
+                      {group.kind === "trade" ? (
+                        <TypeBadge type="trade_in" label="Trade" />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{group.rows.length} rows</span>
+                      )}
+                    </div>
+                    <GroupSubtotals group={group} />
+                  </button>
+                  {isExpanded(group) && (
+                    <div className="border-t border-border divide-y divide-border">
+                      {group.rows.map((tx) => (
+                        <div key={tx.id} className="p-3">
+                          <TransactionCard
+                            tx={tx}
+                            productHref={productHref}
+                            canEdit={canEdit && Boolean(onEdit)}
+                            busy={busyId === tx.id}
+                            onEdit={() => {
+                              setEditing(tx)
+                              setShowAdd(false)
+                            }}
+                            onDelete={() => void handleDelete(tx)}
+                            nested
+                          />
+                        </div>
+                      ))}
+                      {group.kind === "trade" && (group.cash_in > 0 || group.cash_out > 0) && (
+                        <p className="px-3 py-2 text-sm">
+                          {group.cash_in > 0 ? `Cash received ${formatCurrency(group.cash_in)}` : null}
+                          {group.cash_in > 0 && group.cash_out > 0 ? " · " : null}
+                          {group.cash_out > 0 ? `Cash paid ${formatCurrency(group.cash_out)}` : null}
+                        </p>
+                      )}
+                      {group.kind === "trade" && canEdit && onUpdateTradeCash && (
+                        <div className="px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingCash(group)}
+                            className="text-xs underline underline-offset-2 text-muted-foreground"
+                          >
+                            Edit cash
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )
+            )}
           </div>
         </>
       )}
@@ -384,16 +522,20 @@ function FilterChip({
   )
 }
 
-function TypeBadge({ type }: { type: LedgerTransaction["type"] }) {
+function TypeBadge({ type, label }: { type: LedgerTransaction["type"]; label?: string }) {
   const acquisition = type === "buy" || type === "trade_in"
   return (
     <span
       className={cn(
         "px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase tracking-wide",
-        acquisition ? "bg-emerald-500/15 text-emerald-500" : "bg-red-500/15 text-red-500"
+        label === "Trade"
+          ? "bg-sky-500/15 text-sky-500"
+          : acquisition
+            ? "bg-emerald-500/15 text-emerald-500"
+            : "bg-red-500/15 text-red-500"
       )}
     >
-      {typeLabel(type)}
+      {label ?? typeLabel(type)}
     </span>
   )
 }
@@ -823,6 +965,330 @@ function EditTransactionForm({
           className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save changes"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-4 py-2 rounded-md border border-border text-sm font-medium hover:bg-accent"
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function GroupHeaderRow({
+  group,
+  expanded,
+  onToggle,
+  canEditCash,
+  canDeleteTrade,
+  busy,
+  onEditCash,
+  onDeleteTrade,
+}: {
+  group: LedgerGroup
+  expanded: boolean
+  onToggle: () => void
+  canEditCash: boolean
+  canDeleteTrade: boolean
+  busy: boolean
+  onEditCash: () => void
+  onDeleteTrade: () => void
+}) {
+  return (
+    <tr className="bg-muted/20 hover:bg-accent/20 transition-colors align-top">
+      <td className="px-3 py-3" colSpan={3}>
+        <button type="button" onClick={onToggle} className="flex items-start gap-2 text-left min-w-0">
+          {expanded ? <ChevronDown size={14} className="mt-1 shrink-0" /> : <ChevronRight size={14} className="mt-1 shrink-0" />}
+          <span className="min-w-0">
+            <span className="font-medium leading-tight block">
+              {group.kind === "date" ? formatLedgerDate(group.label) : group.label}
+            </span>
+            {group.sublabel && <span className="text-xs text-muted-foreground block mt-0.5">{group.sublabel}</span>}
+            {group.kind === "trade" && group.edge && <TradeEdgeLine edge={group.edge} cashIn={group.cash_in} cashOut={group.cash_out} />}
+          </span>
+        </button>
+      </td>
+      <td className="px-3 py-3 text-right tabular-nums">{group.quantity}</td>
+      <td className="px-3 py-3 text-right text-xs text-muted-foreground">
+        {group.kind === "trade" ? "mkt" : "subtotal"}
+      </td>
+      <td className="px-3 py-3 text-right tabular-nums font-medium">
+        {group.kind === "trade" && group.edge
+          ? formatSignedCurrency(group.edge.edge)
+          : formatCurrency(group.dollars)}
+      </td>
+      <td className="px-3 py-3 whitespace-nowrap">{group.date ? formatLedgerDate(group.date) : "—"}</td>
+      <td className="px-3 py-3" colSpan={2}>
+        {group.kind === "trade" ? <TypeBadge type="trade_in" label="Trade" /> : `${group.rows.length} rows`}
+      </td>
+      <td className="px-3 py-3">
+        <div className="flex items-center justify-end gap-1">
+          {canEditCash && (
+            <button
+              type="button"
+              onClick={onEditCash}
+              disabled={busy}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+              title="Edit trade cash"
+            >
+              <Pencil size={14} />
+            </button>
+          )}
+          {canDeleteTrade && (
+            <button
+              type="button"
+              onClick={onDeleteTrade}
+              disabled={busy}
+              className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
+              title="Delete trade"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+function TransactionTableRow({
+  tx,
+  nested,
+  productHref,
+  canEdit,
+  busy,
+  onEdit,
+  onDelete,
+}: {
+  tx: LedgerTransaction
+  nested: boolean
+  productHref?: (productId: string) => string
+  canEdit: boolean
+  busy: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  return (
+    <tr className={cn("hover:bg-accent/20 transition-colors align-top", nested && "bg-background/40")}>
+      <td className={cn("px-3 py-3", nested && "pl-8")}>
+        <ProductCell tx={tx} href={productHref?.(tx.product_id)} />
+        <TradeDetails tx={tx} />
+        {isTradeType(tx.type) && tx.trade_market_price != null && (
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Market {formatCurrency(Number(tx.trade_market_price))} · {formatCurrency(Number(tx.trade_market_price) * tx.quantity)}
+          </p>
+        )}
+      </td>
+      <td className="px-3 py-3 whitespace-nowrap">{tx.portfolio?.name ?? "—"}</td>
+      <td className="px-3 py-3">
+        <TypeBadge type={tx.type} />
+      </td>
+      <td className="px-3 py-3 text-right tabular-nums">{tx.quantity}</td>
+      <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(Number(tx.price))}</td>
+      <td className="px-3 py-3 text-right tabular-nums font-medium">{formatCurrency(transactionTotal(tx))}</td>
+      <td className="px-3 py-3 whitespace-nowrap">{formatLedgerDate(tx.transaction_date)}</td>
+      <td className="px-3 py-3">
+        <SourceBadge source={transactionSource(tx)} />
+      </td>
+      <td className="px-3 py-3 max-w-[220px]">
+        <span className="text-xs text-muted-foreground line-clamp-2">{tx.notes ?? "—"}</span>
+      </td>
+      <td className="px-3 py-3">
+        <RowActions canEdit={canEdit} busy={busy} onEdit={onEdit} onDelete={onDelete} />
+      </td>
+    </tr>
+  )
+}
+
+function CashLegRow({
+  cashIn,
+  cashOut,
+  date,
+}: {
+  cashIn: number
+  cashOut: number
+  date: string | null
+}) {
+  return (
+    <tr className="bg-background/40 align-top">
+      <td className="px-3 py-3 pl-8">
+        <p className="font-medium leading-tight">Cash</p>
+        <p className="text-xs text-muted-foreground">
+          {cashIn > 0 ? `Received ${formatCurrency(cashIn)}` : null}
+          {cashIn > 0 && cashOut > 0 ? " · " : null}
+          {cashOut > 0 ? `Paid ${formatCurrency(cashOut)}` : null}
+        </p>
+      </td>
+      <td className="px-3 py-3">—</td>
+      <td className="px-3 py-3">
+        <TypeBadge type={cashIn > 0 ? "trade_in" : "trade_out"} label={cashIn > 0 ? "Cash in" : "Cash out"} />
+      </td>
+      <td className="px-3 py-3 text-right tabular-nums">1</td>
+      <td className="px-3 py-3 text-right tabular-nums">{formatCurrency(cashIn || cashOut)}</td>
+      <td className="px-3 py-3 text-right tabular-nums font-medium">{formatCurrency(cashIn || cashOut)}</td>
+      <td className="px-3 py-3 whitespace-nowrap">{date ? formatLedgerDate(date) : "—"}</td>
+      <td className="px-3 py-3" colSpan={3} />
+    </tr>
+  )
+}
+
+function TransactionCard({
+  tx,
+  productHref,
+  canEdit,
+  busy,
+  onEdit,
+  onDelete,
+  nested = false,
+}: {
+  tx: LedgerTransaction
+  productHref?: (productId: string) => string
+  canEdit: boolean
+  busy: boolean
+  onEdit: () => void
+  onDelete: () => void
+  nested?: boolean
+}) {
+  return (
+    <article className={cn("space-y-2", nested ? "" : "border border-border rounded-lg bg-card p-3")}>
+      <div className="flex items-start justify-between gap-2">
+        <ProductCell tx={tx} href={productHref?.(tx.product_id)} />
+        <TypeBadge type={tx.type} />
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>{tx.portfolio?.name ?? "—"}</span>
+        <span>{formatLedgerDate(tx.transaction_date)}</span>
+        <SourceBadge source={transactionSource(tx)} />
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <p className="text-sm tabular-nums">
+          {tx.quantity} × {formatCurrency(Number(tx.price))}
+        </p>
+        <p className="text-sm font-semibold tabular-nums">{formatCurrency(transactionTotal(tx))}</p>
+      </div>
+      <TradeDetails tx={tx} />
+      {isTradeType(tx.type) && tx.trade_market_price != null && (
+        <p className="text-[11px] text-muted-foreground">
+          Market {formatCurrency(Number(tx.trade_market_price))} · {formatCurrency(Number(tx.trade_market_price) * tx.quantity)}
+        </p>
+      )}
+      {tx.notes && <p className="text-xs text-muted-foreground">{tx.notes}</p>}
+      <RowActions canEdit={canEdit} busy={busy} onEdit={onEdit} onDelete={onDelete} />
+    </article>
+  )
+}
+
+function GroupSubtotals({ group }: { group: LedgerGroup }) {
+  if (group.kind === "trade" && group.edge) {
+    return <TradeEdgeLine edge={group.edge} cashIn={group.cash_in} cashOut={group.cash_out} />
+  }
+  return (
+    <p className="text-xs text-muted-foreground tabular-nums">
+      {group.quantity} units · {formatCurrency(group.dollars)}
+    </p>
+  )
+}
+
+function TradeEdgeLine({
+  edge,
+  cashIn,
+  cashOut,
+}: {
+  edge: NonNullable<LedgerGroup["edge"]>
+  cashIn: number
+  cashOut: number
+}) {
+  return (
+    <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
+      Market out {formatCurrency(edge.market_out)} · in {formatCurrency(edge.market_in)}
+      {cashIn > 0 ? ` · cash in ${formatCurrency(cashIn)}` : ""}
+      {cashOut > 0 ? ` · cash out ${formatCurrency(cashOut)}` : ""}
+      {" · "}
+      <span className={edge.edge >= 0 ? "text-emerald-500" : "text-red-500"}>
+        edge {formatSignedCurrency(edge.edge)}
+        {edge.edge_percent == null ? "" : ` (${formatPercent(edge.edge_percent)})`}
+      </span>
+      {!edge.complete ? " · market incomplete" : ""}
+    </p>
+  )
+}
+
+function EditTradeCashForm({
+  group,
+  onCancel,
+  onSubmit,
+}: {
+  group: LedgerGroup
+  onCancel: () => void
+  onSubmit: (cash: { cash_in: number; cash_out: number }) => Promise<void>
+}) {
+  const [cashIn, setCashIn] = useState(String(group.cash_in || ""))
+  const [cashOut, setCashOut] = useState(String(group.cash_out || ""))
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const nextIn = cashIn.trim() === "" ? 0 : Number.parseFloat(cashIn)
+    const nextOut = cashOut.trim() === "" ? 0 : Number.parseFloat(cashOut)
+    if (!Number.isFinite(nextIn) || nextIn < 0 || !Number.isFinite(nextOut) || nextOut < 0) {
+      setError("Cash amounts must be non-negative numbers.")
+      return
+    }
+    setSaving(true)
+    setError("")
+    try {
+      await onSubmit({ cash_in: nextIn, cash_out: nextOut })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update cash")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="border border-border rounded-lg p-4 sm:p-5 bg-card space-y-3">
+      <div>
+        <h2 className="font-semibold text-sm">Edit trade cash</h2>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Cash is included in trade edge. FIFO cost basis stays the same.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label className="text-xs font-medium text-muted-foreground space-y-1">
+          Cash received ($)
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={cashIn}
+            onChange={(e) => setCashIn(e.target.value)}
+            className="w-full px-3 py-2 rounded-md border border-input bg-background text-sm text-foreground"
+          />
+        </label>
+        <label className="text-xs font-medium text-muted-foreground space-y-1">
+          Cash paid ($)
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={cashOut}
+            onChange={(e) => setCashOut(e.target.value)}
+            className="w-full px-3 py-2 rounded-md border border-input bg-background text-sm text-foreground"
+          />
+        </label>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save cash"}
         </button>
         <button
           type="button"

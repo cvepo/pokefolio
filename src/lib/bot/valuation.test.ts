@@ -41,6 +41,15 @@ describe("computeTradeValuation", () => {
     })
   })
 
+  it("stores market at trade time on agreed-value legs", () => {
+    expect(
+      computeTradeValuation({ mode: "agreed_value", value: 95.5, basis: "unit" }, 2, 120)
+    ).toMatchObject({
+      unitPrice: 95.5,
+      marketPrice: 120,
+    })
+  })
+
   it("refuses a market-percent valuation when no market price exists", () => {
     expect(computeTradeValuation({ mode: "market_percent", percent: 80 }, 1, null)).toEqual({
       error: "No current market price is available for this product",

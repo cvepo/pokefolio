@@ -53,6 +53,16 @@ export type Transaction = {
   product?: Product
 }
 
+export type TradeGroup = {
+  id: string
+  portfolio_id: string
+  transaction_date: string
+  cash_in: number
+  cash_out: number
+  notes: string | null
+  created_at: string
+}
+
 export type HoldingMeta = {
   portfolio_id: string
   product_id: string

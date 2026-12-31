@@ -2,8 +2,19 @@ import { refreshAnalyticsAfterMutation } from "@/lib/analytics/refresh"
 import { backfillPriceHistory } from "@/lib/backfill"
 import { computeHoldings, isAcquisition, timelineGoesNegative } from "@/lib/holdings"
 import { rebuildPortfolioSnapshots } from "@/lib/rebuild-portfolio-snapshots"
+import { buildPriceIndex, fetchAllPriceSnapshots, priceOnOrBefore } from "@/lib/price-lookup"
 import type { HoldingMeta, Portfolio, Product, Transaction } from "@/lib/supabase"
 import { supabase } from "@/lib/supabase-server"
+import { enrichLedgerTrades, loadTradeGroups } from "@/lib/transactions/enrich"
+import {
+  computeTradeEdge,
+  isCashParseError,
+  parseTradeCash,
+  pickMarketPriceForTradeDate,
+  summarizeTradeEdges,
+  type TradeCash,
+  type TradeEdge,
+} from "@/lib/transactions/trade-edge"
 import { writeBotAudit } from "./audit"
 import { searchJustTcgAndCache } from "./justtcg"
 import {
@@ -266,7 +277,11 @@ export async function listTransactions(input: {
   if (!productId && input.query) {
     productId = (await resolveProduct({ query: input.query, live: input.live })).id
   }
-  return { portfolio_id: portfolioId, transactions: await loadTransactions(portfolioId, productId) }
+  const transactions = await enrichLedgerTrades(
+    supabase,
+    await loadTransactions(portfolioId, productId)
+  )
+  return { portfolio_id: portfolioId, transactions }
 }
 
 export async function logTransaction(
@@ -355,11 +370,13 @@ export async function logTransaction(
 async function resolveTradeLegs(
   legs: unknown,
   fallbackValuation: unknown,
-  live: boolean
+  live: boolean,
+  transactionDate: string
 ): Promise<ResolvedTradeLeg[]> {
   if (legs == null) return []
   if (!Array.isArray(legs)) throw new BotServiceError("trade legs must be an array")
-  const resolved: ResolvedTradeLeg[] = []
+
+  const pending: Array<{ raw: TradeLegInput; quantity: number; product: Product }> = []
   for (const raw of legs as TradeLegInput[]) {
     const quantity = parsePositiveInt(raw.quantity, "quantity")
     if (isError(quantity)) throw new BotServiceError(quantity.error)
@@ -368,16 +385,92 @@ async function resolveTradeLegs(
       query: raw.query ?? null,
       live,
     })
-    const valuation = resolveTradeLegValuation(raw.valuation, fallbackValuation, quantity, product)
+    pending.push({ raw, quantity, product })
+  }
+
+  const snapshots = await fetchAllPriceSnapshots(
+    supabase,
+    [...new Set(pending.map((leg) => leg.product.id))]
+  )
+  const index = buildPriceIndex(snapshots)
+  const today = todayIsoDate()
+
+  const resolved: ResolvedTradeLeg[] = []
+  for (const leg of pending) {
+    const snapshot = priceOnOrBefore(index, leg.product.id, transactionDate)
+    const current = leg.product.current_price == null ? null : Number(leg.product.current_price)
+    const market = pickMarketPriceForTradeDate({
+      tradeDate: transactionDate,
+      today,
+      snapshot,
+      current,
+    })
+    const valuation = resolveTradeLegValuation(
+      leg.raw.valuation,
+      fallbackValuation,
+      leg.quantity,
+      leg.product,
+      market
+    )
     if (isError(valuation)) throw new BotServiceError(valuation.error)
     resolved.push({
-      product,
-      quantity,
+      product: leg.product,
+      quantity: leg.quantity,
       valuation,
-      notes: raw.notes ?? null,
+      notes: leg.raw.notes ?? null,
     })
   }
   return resolved
+}
+
+function parseCashInput(input: Record<string, unknown>): TradeCash {
+  const parsed = parseTradeCash({ cash_in: input.cash_in, cash_out: input.cash_out })
+  if (isCashParseError(parsed)) throw new BotServiceError(parsed.error)
+  return parsed
+}
+
+async function upsertTradeGroup(row: {
+  id: string
+  portfolio_id: string
+  transaction_date: string
+  cash_in: number
+  cash_out: number
+  notes: string | null
+}) {
+  const { error } = await supabase.from("trade_groups").upsert(row, { onConflict: "id" })
+  if (error) {
+    throw new BotServiceError(
+      `Could not save trade cash. Run supabase/migrations/011_trade_edge.sql, then retry. (${error.message})`,
+      500
+    )
+  }
+}
+
+async function tradeReportFromRows(
+  tradeGroupId: string,
+  rows: Transaction[],
+  cash?: TradeCash
+): Promise<{
+  trade_group_id: string
+  cash_in: number
+  cash_out: number
+  edge: TradeEdge
+  transactions: Transaction[]
+}> {
+  const enriched = await enrichLedgerTrades(supabase, rows)
+  const groups = await loadTradeGroups(supabase, [tradeGroupId])
+  const group = groups.get(tradeGroupId)
+  const resolvedCash = cash ?? {
+    cash_in: Number(group?.cash_in ?? enriched[0]?.trade_cash_in ?? 0),
+    cash_out: Number(group?.cash_out ?? enriched[0]?.trade_cash_out ?? 0),
+  }
+  return {
+    trade_group_id: tradeGroupId,
+    cash_in: resolvedCash.cash_in,
+    cash_out: resolvedCash.cash_out,
+    edge: computeTradeEdge(enriched, resolvedCash),
+    transactions: enriched,
+  }
 }
 
 export async function logTrade(actor: ActorRef, input: Record<string, unknown>) {
@@ -398,17 +491,26 @@ export async function logTrade(actor: ActorRef, input: Record<string, unknown>) 
   const source = input.source === "import" ? "import" : "bot"
 
   const portfolioTxs = await loadTransactions(portfolioId)
+  const cash = parseCashInput(input)
   const replay = findIdempotentReplay(portfolioTxs, idempotencyKey)
   if (replay) {
-    const result = { dry_run: dryRun, idempotent_replay: true, transactions: replay }
+    const report = replay[0]?.trade_group_id
+      ? await tradeReportFromRows(replay[0].trade_group_id, replay)
+      : null
+    const result = {
+      dry_run: dryRun,
+      idempotent_replay: true,
+      transactions: report?.transactions ?? replay,
+      ...(report ?? {}),
+    }
     if (!dryRun) {
       await writeBotAudit({ keyId: actor.keyId, action: "log_trade", payload: input, result })
     }
     return result
   }
 
-  const outgoing = await resolveTradeLegs(input.out ?? input.trade_out, input.valuation, live)
-  const incoming = await resolveTradeLegs(input.in ?? input.trade_in, input.valuation, live)
+  const outgoing = await resolveTradeLegs(input.out ?? input.trade_out, input.valuation, live, transactionDate)
+  const incoming = await resolveTradeLegs(input.in ?? input.trade_in, input.valuation, live, transactionDate)
 
   const preview = previewTrade({
     portfolioId,
@@ -418,6 +520,7 @@ export async function logTrade(actor: ActorRef, input: Record<string, unknown>) 
     idempotencyKey,
     dryRun,
     tradeGroupId: crypto.randomUUID(),
+    cash,
     outgoing: outgoing.map((leg) => ({
       ...leg,
       existing: portfolioTxs.filter((tx) => tx.product_id === leg.product.id),
@@ -430,12 +533,27 @@ export async function logTrade(actor: ActorRef, input: Record<string, unknown>) 
   if (isError(preview)) throw new BotServiceError(preview.error)
   if (dryRun) return preview
 
+  await upsertTradeGroup({
+    id: preview.trade_group_id,
+    portfolio_id: portfolioId,
+    transaction_date: transactionDate,
+    cash_in: cash.cash_in,
+    cash_out: cash.cash_out,
+    notes,
+  })
+
   const rows = [...preview.out, ...preview.in].map((leg) => leg.transaction)
   const { data, error } = await supabase.from("transactions").insert(rows).select("*, product:products(*)")
   if (error) {
+    await supabase.from("trade_groups").delete().eq("id", preview.trade_group_id)
     if (error.code === "23505" && idempotencyKey) {
       const again = findIdempotentReplay(await loadTransactions(portfolioId), idempotencyKey)
-      if (again) return { dry_run: false, idempotent_replay: true, transactions: again }
+      if (again) {
+        const report = again[0]?.trade_group_id
+          ? await tradeReportFromRows(again[0].trade_group_id, again)
+          : null
+        return { dry_run: false, idempotent_replay: true, transactions: report?.transactions ?? again, ...(report ?? {}) }
+      }
     }
     throw new BotServiceError(error.message, 500)
   }
@@ -447,8 +565,111 @@ export async function logTrade(actor: ActorRef, input: Record<string, unknown>) 
   }
   await afterMutation(portfolioId, data?.[0]?.id)
 
-  const result = { dry_run: false, idempotent_replay: false, trade_group_id: preview.trade_group_id, transactions: data, preview }
+  const result = {
+    dry_run: false,
+    idempotent_replay: false,
+    trade_group_id: preview.trade_group_id,
+    cash_in: cash.cash_in,
+    cash_out: cash.cash_out,
+    edge: preview.edge,
+    transactions: data,
+    preview,
+  }
   await writeBotAudit({ keyId: actor.keyId, action: "log_trade", payload: input, result })
+  return result
+}
+
+export async function listTrades(input: {
+  portfolio_id?: string | null
+  trade_group_id?: string | null
+}) {
+  const portfolioId = await resolvePortfolioId(input.portfolio_id)
+  const transactions = await enrichLedgerTrades(supabase, await loadTransactions(portfolioId))
+  const tradeRows = transactions.filter((tx) => tx.trade_group_id)
+  const groupIds = [
+    ...new Set(
+      tradeRows
+        .map((tx) => tx.trade_group_id)
+        .filter((id): id is string => Boolean(id))
+        .filter((id) => !input.trade_group_id || id === input.trade_group_id)
+    ),
+  ]
+  if (input.trade_group_id && groupIds.length === 0) {
+    throw new BotServiceError("Trade not found", 404)
+  }
+
+  const groups = await loadTradeGroups(supabase, groupIds)
+  const trades = groupIds.map((id) => {
+    const legs = tradeRows.filter((tx) => tx.trade_group_id === id)
+    const group = groups.get(id)
+    const cash = {
+      cash_in: Number(group?.cash_in ?? legs[0]?.trade_cash_in ?? 0),
+      cash_out: Number(group?.cash_out ?? legs[0]?.trade_cash_out ?? 0),
+    }
+    const first = legs[0]
+    return {
+      trade_group_id: id,
+      portfolio_id: first?.portfolio_id ?? portfolioId,
+      transaction_date: group?.transaction_date ?? first?.transaction_date ?? null,
+      notes: group?.notes ?? first?.notes ?? null,
+      cash_in: cash.cash_in,
+      cash_out: cash.cash_out,
+      edge: computeTradeEdge(legs, cash),
+      transactions: legs,
+    }
+  })
+
+  trades.sort((a, b) => String(b.transaction_date ?? "").localeCompare(String(a.transaction_date ?? "")))
+
+  return {
+    portfolio_id: portfolioId,
+    trades,
+    summary: summarizeTradeEdges(trades.map((trade) => trade.edge)),
+  }
+}
+
+export async function updateTradeCash(
+  actor: ActorRef,
+  tradeGroupId: string,
+  input: Record<string, unknown>
+) {
+  const dryRun = Boolean(input.dry_run)
+  const { data: legs, error } = await supabase
+    .from("transactions")
+    .select("*, product:products(*)")
+    .eq("trade_group_id", tradeGroupId)
+  if (error) throw new BotServiceError(error.message, 500)
+  if (!legs?.length) throw new BotServiceError("Trade not found", 404)
+
+  const existingGroups = await loadTradeGroups(supabase, [tradeGroupId])
+  const existing = existingGroups.get(tradeGroupId)
+  const cash = parseTradeCash({
+    cash_in: input.cash_in === undefined ? existing?.cash_in ?? 0 : input.cash_in,
+    cash_out: input.cash_out === undefined ? existing?.cash_out ?? 0 : input.cash_out,
+  })
+  if (isCashParseError(cash)) throw new BotServiceError(cash.error)
+
+  const first = legs[0] as Transaction
+  const preview = await tradeReportFromRows(tradeGroupId, legs as Transaction[], cash)
+  const resultPreview = { dry_run: dryRun, ...preview }
+  if (dryRun) return resultPreview
+
+  await upsertTradeGroup({
+    id: tradeGroupId,
+    portfolio_id: first.portfolio_id,
+    transaction_date: first.transaction_date,
+    cash_in: cash.cash_in,
+    cash_out: cash.cash_out,
+    notes: existing?.notes ?? first.notes,
+  })
+
+  const result = { dry_run: false, ...(await tradeReportFromRows(tradeGroupId, legs as Transaction[], cash)) }
+  await writeBotAudit({
+    keyId: actor.keyId,
+    action: "update_trade_cash",
+    payload: { trade_group_id: tradeGroupId, ...input },
+    result,
+  })
   return result
 }
 
@@ -589,6 +810,9 @@ export async function deleteBotTransaction(actor: ActorRef, id: string, dryRun =
     : supabase.from("transactions").delete().eq("id", id)
   const { error: deleteError } = await deleteQuery
   if (deleteError) throw new BotServiceError(deleteError.message, 500)
+  if (existing.trade_group_id) {
+    await supabase.from("trade_groups").delete().eq("id", existing.trade_group_id)
+  }
   await afterMutation(existing.portfolio_id)
   const result = { dry_run: false, deleted: groupIds }
   await writeBotAudit({

@@ -127,8 +127,51 @@ describe("dry-run and idempotency planning", () => {
 
     expect(preview).toMatchObject({
       dry_run: true,
-      out: [{ transaction: { type: "trade_out", price: 80 }, resulting_holding: { netQty: 0 } }],
-      in: [{ transaction: { type: "trade_in", price: 75 }, resulting_holding: { netQty: 1, avgCostRemaining: 75 } }],
+      out: [{ transaction: { type: "trade_out", price: 80, trade_market_price: 100 } }],
+      in: [{ transaction: { type: "trade_in", price: 75, trade_market_price: 90 } }],
+      edge: { market_out: 100, market_in: 90, edge: -10, complete: true },
+    })
+  })
+
+  it("includes cash in the trade preview edge without changing cost basis", () => {
+    const outValuation = computeTradeValuation({ mode: "agreed_value", value: 18, basis: "unit" }, 16, 20)
+    const inValuation = computeTradeValuation({ mode: "agreed_value", value: 100, basis: "unit" }, 2, 110)
+    if ("error" in outValuation || "error" in inValuation) throw new Error("valuation failed")
+
+    const preview = previewTrade({
+      portfolioId: "p1",
+      transactionDate: "2026-12-31",
+      notes: null,
+      source: "bot",
+      idempotencyKey: "tin-trade",
+      dryRun: true,
+      tradeGroupId: "g-tin",
+      cash: { cash_in: 75, cash_out: 0 },
+      outgoing: [
+        {
+          product: { ...product, id: "tin", name: "Eevee Tin", current_price: 20 },
+          quantity: 16,
+          valuation: outValuation,
+          notes: null,
+          existing: [tx("buy-tin", "buy", 16, 15, { product_id: "tin" })],
+        },
+      ],
+      incoming: [
+        {
+          product: { ...product, id: "hh", name: "Heavy Hitters", current_price: 110 },
+          quantity: 2,
+          valuation: inValuation,
+          notes: null,
+          existing: [],
+        },
+      ],
+    })
+
+    expect(preview).toMatchObject({
+      cash_in: 75,
+      out: [{ transaction: { price: 18, trade_market_price: 20 } }],
+      in: [{ transaction: { price: 100, trade_market_price: 110 } }],
+      edge: { market_out: 320, market_in: 295, cash_in: 75, edge: -25 },
     })
   })
 })

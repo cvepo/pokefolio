@@ -16,6 +16,10 @@ export type LedgerPortfolio = Pick<Portfolio, "id" | "name">
 export type LedgerTransaction = Transaction & {
   product?: Product | null
   portfolio?: LedgerPortfolio | null
+  /** Cash received on this trade group. Repeated on every leg of the group. */
+  trade_cash_in?: number | null
+  /** Cash paid on this trade group. Repeated on every leg of the group. */
+  trade_cash_out?: number | null
 }
 
 export type LedgerFilters = {
@@ -30,6 +34,8 @@ export type LedgerKpis = {
   netCashFlow: number
   transactionCount: number
 }
+
+export type LedgerGroupBy = "none" | "trade" | "product" | "date"
 
 export function transactionSource(tx: Pick<Transaction, "source">): TransactionSource {
   return tx.source ?? "ui"
@@ -99,17 +105,29 @@ export function filterLedger(rows: LedgerTransaction[], filters: LedgerFilters):
 /**
  * Cash-flow KPIs for the currently visible ledger.
  *
- * Spent counts cash buys only; proceeds count cash sells only. Trade legs
- * move inventory without a cash settlement in this app, so they affect the
- * transaction count and not the cash totals.
+ * Spent counts cash buys and cash paid on trades. Proceeds count cash sells
+ * and cash received on trades. Trade cash is counted once per trade group.
  */
-export function ledgerKpis(rows: Array<Pick<Transaction, "type" | "quantity" | "price">>): LedgerKpis {
+export function ledgerKpis(
+  rows: Array<
+    Pick<Transaction, "type" | "quantity" | "price" | "trade_group_id"> & {
+      trade_cash_in?: number | null
+      trade_cash_out?: number | null
+    }
+  >
+): LedgerKpis {
   let totalSpent = 0
   let totalProceeds = 0
+  const seenTradeGroups = new Set<string>()
   for (const tx of rows) {
     const total = transactionTotal(tx)
     if (tx.type === "buy") totalSpent += total
     if (tx.type === "sell") totalProceeds += total
+    if (tx.trade_group_id && !seenTradeGroups.has(tx.trade_group_id)) {
+      seenTradeGroups.add(tx.trade_group_id)
+      totalSpent += Number(tx.trade_cash_out ?? 0)
+      totalProceeds += Number(tx.trade_cash_in ?? 0)
+    }
   }
   return {
     totalSpent,
