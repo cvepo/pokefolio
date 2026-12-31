@@ -6,6 +6,12 @@ import {
 } from "@/lib/holdings"
 import type { Product, Transaction } from "@/lib/supabase"
 import {
+  computeTradeEdge,
+  emptyTradeCash,
+  type TradeCash,
+  type TradeEdge,
+} from "@/lib/transactions/trade-edge"
+import {
   computeTradeValuation,
   parseTradeValuation,
   type ComputedTradeValuation,
@@ -159,11 +165,20 @@ export function resolveTradeLegValuation(
   raw: unknown,
   fallback: unknown,
   quantity: number,
-  product: Product
+  product: Product,
+  marketPrice?: number | null
 ): ComputedTradeValuation | { error: string } {
   const parsed = parseTradeValuation(raw ?? fallback)
   if (isError(parsed)) return parsed
-  const market = product.current_price == null ? null : Number(product.current_price)
+  const market =
+    marketPrice !== undefined
+      ? marketPrice
+      : product.current_price == null
+        ? null
+        : Number(product.current_price)
+  if (market == null || !Number.isFinite(market) || market < 0) {
+    return { error: `No market price is available for ${product.name} on the trade date` }
+  }
   return computeTradeValuation(parsed, quantity, market)
 }
 
@@ -175,6 +190,7 @@ export function previewTrade(opts: {
   idempotencyKey: string | null
   dryRun: boolean
   tradeGroupId: string
+  cash?: TradeCash
   outgoing: Array<ResolvedTradeLeg & { existing: Transaction[] }>
   incoming: Array<ResolvedTradeLeg & { existing: Transaction[] }>
 }):
@@ -182,6 +198,9 @@ export function previewTrade(opts: {
       dry_run: boolean
       idempotent_replay: boolean
       trade_group_id: string
+      cash_in: number
+      cash_out: number
+      edge: TradeEdge
       out: Array<{ product: ProductCandidate; transaction: PlannedTransaction; resulting_holding: Holdings }>
       in: Array<{ product: ProductCandidate; transaction: PlannedTransaction; resulting_holding: Holdings }>
     }
@@ -232,10 +251,24 @@ export function previewTrade(opts: {
     })
   }
 
+  const cash = opts.cash ?? emptyTradeCash()
+  const edge = computeTradeEdge(
+    [...out, ...incoming].map((leg) => ({
+      type: leg.transaction.type,
+      quantity: leg.transaction.quantity,
+      trade_market_price: leg.transaction.trade_market_price,
+      product_id: leg.transaction.product_id,
+    })),
+    cash
+  )
+
   return {
     dry_run: opts.dryRun,
     idempotent_replay: false,
     trade_group_id: opts.tradeGroupId,
+    cash_in: cash.cash_in,
+    cash_out: cash.cash_out,
+    edge,
     out,
     in: incoming,
   }

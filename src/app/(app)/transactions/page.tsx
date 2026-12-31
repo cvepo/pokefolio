@@ -106,6 +106,27 @@ export default function TransactionsPage() {
     await load(scope)
   }
 
+  async function handleDeleteTrade(tradeGroupId: string) {
+    const res = await apiFetch(`/api/trades/${tradeGroupId}`, { method: "DELETE" })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data?.error ?? "Failed to delete trade")
+    await load(scope)
+  }
+
+  async function handleUpdateTradeCash(
+    tradeGroupId: string,
+    cash: { cash_in: number; cash_out: number }
+  ) {
+    const res = await apiFetch(`/api/trades/${tradeGroupId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cash),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data?.error ?? "Failed to update trade cash")
+    await load(scope)
+  }
+
   return (
     <TransactionsView
       portfolios={portfolios.map((p) => ({ id: p.id, name: p.name }))}
@@ -120,6 +141,8 @@ export default function TransactionsPage() {
       onAdd={handleAdd}
       onEdit={handleEdit}
       onDelete={handleDelete}
+      onDeleteTrade={handleDeleteTrade}
+      onUpdateTradeCash={handleUpdateTradeCash}
     />
   )
 }

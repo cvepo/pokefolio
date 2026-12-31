@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase-server"
 import { asJoinedRecord, type LedgerTransaction } from "@/lib/transactions/ledger"
+import { enrichLedgerTrades } from "@/lib/transactions/enrich"
 import type { Portfolio, Product } from "@/lib/supabase"
 
 const PAGE = 1000
@@ -45,5 +46,5 @@ export async function GET(request: Request) {
     if (page.length < PAGE) break
   }
 
-  return NextResponse.json(rows)
+  return NextResponse.json(await enrichLedgerTrades(supabase, rows))
 }

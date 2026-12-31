@@ -6,11 +6,13 @@ import {
   BotServiceError,
   getPortfolio,
   listHoldings,
+  listTrades,
   listTransactions,
   logTrade,
   logTransaction,
   searchProducts,
   setHoldingMeta,
+  updateTradeCash,
   updateTransaction,
 } from "./service"
 
@@ -165,10 +167,31 @@ export function createPokefolioMcpServer(actor: BotActor) {
   )
 
   server.registerTool(
+    "list_trades",
+    {
+      description:
+        "List trades with market value out, market value in, cash, and trade edge. Omit trade_group_id for every trade plus a running total.",
+      inputSchema: {
+        portfolio_id: z.string().optional(),
+        trade_group_id: z.string().optional(),
+      },
+    },
+    async (args) => {
+      const denied = requireScope(actor, "read")
+      if (denied) return errorResult(denied.error)
+      try {
+        return textResult(await listTrades(args))
+      } catch (error) {
+        return errorResult(error)
+      }
+    }
+  )
+
+  server.registerTool(
     "log_trade",
     {
       description:
-        "Log a linked trade. Each leg is valued at a market percentage (e.g. 80) or an explicit agreed trade value.",
+        "Log a linked trade. Each leg is valued at a market percentage (e.g. 80) or an explicit agreed trade value. cash_in is cash received; cash_out is cash paid. Edge uses market value at trade time, not FIFO cost basis.",
       inputSchema: {
         portfolio_id: z.string().optional(),
         transaction_date: z.string().optional(),
@@ -176,6 +199,8 @@ export function createPokefolioMcpServer(actor: BotActor) {
         idempotency_key: z.string().optional(),
         dry_run: z.boolean().optional(),
         live: z.boolean().optional(),
+        cash_in: z.number().nonnegative().optional().describe("Cash received on this trade."),
+        cash_out: z.number().nonnegative().optional().describe("Cash paid on this trade."),
         valuation: z
           .object({
             mode: z.enum(["market_percent", "agreed_value"]),
@@ -227,6 +252,29 @@ export function createPokefolioMcpServer(actor: BotActor) {
       if (denied) return denied
       try {
         return textResult(await logTrade({ keyId: actor.keyId }, args))
+      } catch (error) {
+        return errorResult(error)
+      }
+    }
+  )
+
+  server.registerTool(
+    "update_trade_cash",
+    {
+      description:
+        "Set cash received (cash_in) or cash paid (cash_out) on an existing trade group. Does not change FIFO cost basis.",
+      inputSchema: {
+        trade_group_id: z.string(),
+        cash_in: z.number().nonnegative().optional(),
+        cash_out: z.number().nonnegative().optional(),
+        dry_run: z.boolean().optional(),
+      },
+    },
+    async ({ trade_group_id, ...patch }) => {
+      const denied = denyWrite(actor)
+      if (denied) return denied
+      try {
+        return textResult(await updateTradeCash({ keyId: actor.keyId }, trade_group_id, patch))
       } catch (error) {
         return errorResult(error)
       }

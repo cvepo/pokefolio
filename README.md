@@ -12,7 +12,7 @@ Started as a replacement for spreadsheets and slowly turned into a full collecti
 
 - Multiple portfolios/collections
 - Buy/sell transaction history
-- Dedicated transactions ledger tab
+- Dedicated transactions ledger tab with trade grouping and trade-edge totals
 - Historical value charts
 - Realized/unrealized value tracking
 - Daily price syncing
@@ -84,6 +84,7 @@ supabase/migrations/007_insight_events.sql
 supabase/migrations/008_product_category_override.sql
 supabase/migrations/009_bot_api.sql
 supabase/migrations/010_price_history_backfill.sql
+supabase/migrations/011_trade_edge.sql
 ```
 
 Bot / MCP access for pokebot is documented in [`docs/bot-api.md`](docs/bot-api.md).

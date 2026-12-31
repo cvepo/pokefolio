@@ -71,17 +71,34 @@ describe("ledger helpers", () => {
     expect(filterLedger(rows, { type: "all", source: "all", query: "lgs" }).map((row) => row.id)).toEqual(["buy"])
   })
 
-  it("computes cash KPIs from buys and sells, counting trades only in the row total", () => {
+  it("computes cash KPIs from buys, sells, and trade cash once per group", () => {
     const kpis = ledgerKpis([
       tx({ id: "b", type: "buy", quantity: 2, price: 50 }),
       tx({ id: "s", type: "sell", quantity: 1, price: 80 }),
-      tx({ id: "t", type: "trade_in", quantity: 1, price: 40 }),
+      tx({
+        id: "t-out",
+        type: "trade_out",
+        quantity: 1,
+        price: 40,
+        trade_group_id: "g1",
+        trade_cash_in: 75,
+        trade_cash_out: 0,
+      }),
+      tx({
+        id: "t-in",
+        type: "trade_in",
+        quantity: 1,
+        price: 40,
+        trade_group_id: "g1",
+        trade_cash_in: 75,
+        trade_cash_out: 0,
+      }),
     ])
     expect(kpis).toEqual({
       totalSpent: 100,
-      totalProceeds: 80,
-      netCashFlow: -20,
-      transactionCount: 3,
+      totalProceeds: 155,
+      netCashFlow: 55,
+      transactionCount: 4,
     })
   })
 
