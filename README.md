@@ -12,6 +12,7 @@ Started as a replacement for spreadsheets and slowly turned into a full collecti
 
 - Multiple portfolios/collections
 - Buy/sell transaction history
+- Dedicated transactions ledger tab
 - Historical value charts
 - Realized/unrealized value tracking
 - Daily price syncing

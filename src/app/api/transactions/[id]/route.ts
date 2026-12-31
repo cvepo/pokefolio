@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase-server"
 import { rebuildPortfolioSnapshots } from "@/lib/rebuild-portfolio-snapshots"
 import { isAcquisition, timelineGoesNegative } from "@/lib/holdings"
+import { refreshAnalyticsAfterMutation } from "@/lib/analytics/refresh"
 import type { Transaction } from "@/lib/supabase"
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -68,6 +69,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   await rebuildPortfolioSnapshots([existing.portfolio_id])
+  await refreshAnalyticsAfterMutation(existing.portfolio_id, { transactionId: id })
   return NextResponse.json(data)
 }
 
@@ -101,5 +103,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   await rebuildPortfolioSnapshots([existing.portfolio_id])
+  await refreshAnalyticsAfterMutation(existing.portfolio_id, { transactionId: id })
   return NextResponse.json({ ok: true })
 }
