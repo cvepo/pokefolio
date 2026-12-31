@@ -154,8 +154,11 @@ export default function OgDashboardPage() {
     })
     .sort()
 
+  // Keep the ISO date as the chart key. Compact labels like "Aug 4" collide
+  // across years, so Recharts would pin the active dot and tooltip to the
+  // first matching day while the cursor follows the later one.
   const chartData = filteredDates.map((date) => ({
-    date: formatSnapshotDate(date),
+    date,
     value: aggregatedByDate[date],
   }))
 
@@ -319,7 +322,7 @@ export default function OgDashboardPage() {
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} tickFormatter={(v) => formatSnapshotDate(String(v))} />
                   <YAxis
                     domain={chartYDomain ?? ["auto", "auto"]}
                     tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
@@ -330,6 +333,7 @@ export default function OgDashboardPage() {
                   />
                   <Tooltip
                     contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: "8px", fontSize: "12px" }}
+                    labelFormatter={(label) => formatSnapshotDate(String(label), { includeYear: true })}
                     formatter={(value) => [formatCurrency(Number(value)), "Portfolio Value"]}
                   />
                   <Area

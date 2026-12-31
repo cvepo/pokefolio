@@ -31,11 +31,21 @@ export function formatSignedCurrency(value: number): string {
  * `new Date("2026-05-11")` parses as UTC midnight, which in negative-UTC
  * timezones (e.g. ET) renders as the previous day. We parse the parts
  * directly into a local-midnight Date so the label matches the row's date.
+ *
+ * Pass `{ includeYear: true }` for tooltips ("May 11, 2026") so dates more
+ * than a year apart stay unambiguous. Axis ticks keep the compact form.
  */
-export function formatSnapshotDate(yyyyMmDd: string): string {
+export function formatSnapshotDate(
+  yyyyMmDd: string,
+  options?: { includeYear?: boolean }
+): string {
   const [y, m, d] = yyyyMmDd.split("-").map(Number)
   if (!y || !m || !d) return yyyyMmDd
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(options?.includeYear ? { year: "numeric" as const } : {}),
+  })
 }
 
 /**
